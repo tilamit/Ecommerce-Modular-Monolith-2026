@@ -586,12 +586,12 @@ save that leaves the list as it was writes nothing.
 
 **AI Assistant** in the admin sidebar opens a chat where an administrator asks questions in
 plain English, such as "which products are running low on stock", "show me order SH-1042" or
-"how much revenue did we make last month", and gets an answer built from live store data.
+"how much revenue did we make last month" and gets an answer built from live store data.
 
 #### How an answer is built
 
 The model never sees SQL, a table or a connection string. It is given a short list of tools,
-each one a read-only call to a module's `Contracts` interface, and decides which to call:
+each one a read-only call to a module's `Contracts` interface and decides which to call:
 
 | Tool | Answers | Source |
 |---|---|---|
@@ -616,7 +616,7 @@ each one a read-only call to a module's `Contracts` interface, and decides which
 | Order statuses | Order count and amount per status, cancelled and refunded included | Ordering |
 
 Every analytics tool takes an optional date range; the model turns "last month" or "this year"
-into dates itself, and no range means all time. Revenue counts every order that was not
+into dates itself and no range means all time. Revenue counts every order that was not
 cancelled or refunded.
 
 The server runs the tools the model asks for, hands the results back and loops until the
@@ -625,21 +625,21 @@ which tools it came from.
 
 #### Questions it can answer
 
-A single question often needs more than one tool, and the model chains them on its own:
+A single question often needs more than one tool and the model chains them on its own:
 
 | Question | Tools it uses |
 |---|---|
-| Which customer has the highest purchases, and what did they buy? | Top customers, then Customer purchases for that customer's email |
-| Who are our most frequent buyers, and how often do they order? | Top customers ranked by orders, with a minimum order count |
-| How many guest orders do we have, and how much did guests spend compared with members? | Guest orders |
-| What do guests buy most? | Guest orders, or Product sales for guest buyers |
-| What are our best sellers by units this year, and how much stock is left? | Product sales (stock comes from Catalog) |
+| Which customer has the highest purchases and what did they buy? | Top customers, then Customer purchases for that customer's email |
+| Who are our most frequent buyers and how often do they order? | Top customers ranked by orders, with a minimum order count |
+| How many guest orders do we have and how much did guests spend compared with members? | Guest orders |
+| What do guests buy most? | Guest orders or Product sales for guest buyers |
+| What are our best sellers by units this year and how much stock is left? | Product sales (stock comes from Catalog) |
 | Which category brings in the most revenue? | Sales by category |
 | Which products are purchased the most in each category? | Top products by category |
 | What sells best in Laptops this year? | Top products by category, narrowed to one category |
-| Which products do registered customers buy most in each category, and which do guests buy? | Top products by category (customers), then Top products by category (guests) |
+| Which products do registered customers buy most in each category and which do guests buy? | Top products by category (customers), then Top products by category (guests) |
 | In which categories do guests buy more than registered customers? | Customers vs guests by category |
-| How many orders were cancelled last month, and what were they worth? | Order statuses |
+| How many orders were cancelled last month and what were they worth? | Order statuses |
 | What share of our customers come back to buy again? | Customer segments |
 | Show me order SH-1042 and tell me about the customer who placed it | Order details, then Customer |
 | Which products are out of stock? | Inventory stock with a threshold of 0 |
@@ -655,7 +655,7 @@ None of this needs new HTTP endpoints. The tools call the modules in-process thr
 #### Guarantees
 
 - **It cannot see more than the admin screens show.** Each tool requires the same permission
-  as the screen holding that data, and the tool list is filtered by the caller's permissions
+  as the screen holding that data and the tool list is filtered by the caller's permissions
   before the model sees it.
 - **It cannot change anything.** Every tool is read-only, so text planted in a product name or
   an address can at worst produce a wrong answer, never a write.
@@ -664,7 +664,7 @@ None of this needs new HTTP endpoints. The tools call the modules in-process thr
 - **Every question is audited** as a `Read` in the audit trail, with the question and the
   tools used.
 - **The chat lasts for the browser session.** The thread is kept in the tab's session storage,
-  so it survives navigation and a refresh, and is gone when the tab closes, the user signs out
+  so it survives navigation and a refresh and is gone when the tab closes, the user signs out
   or another user signs in. The server stores no conversation; each question carries the
   earlier turns with it.
 
@@ -1314,7 +1314,7 @@ OpenAI-compatible API and has a free tier that is enough for development.
 **3. Add the key to this project**
 
 Store it as a user-secret, like the other three values. Never put it in `appsettings.json`:
-that file is committed, and a key pushed to a public repository is found and revoked within
+that file is committed and a key pushed to a public repository is found and revoked within
 minutes.
 
 ```bash
@@ -1346,16 +1346,106 @@ Everything except the key is in the `Assistant` section of `appsettings.json`:
 | `ReasoningEffort` | `low` | Sent as `reasoning_effort` to models that reason (gpt-oss, Qwen3). Low saves tokens and rate limit; leave empty for models that do not accept it |
 | `TimeoutSeconds` | `120` | Wall-clock limit for one question, rate-limit waits included |
 
-**Free tier limits.** Groq's free tier allows about 8,000 tokens per minute for this model,
-and a question that chains two tools uses a large share of that. When the limit is reached the
-server waits as long as Groq asks (up to a minute) and retries, so several questions in quick
-succession get slower answers rather than errors. Each model call also reserves its maximum
-answer length against that limit, which is why `MaxAnswerTokens` is kept moderate. For heavier use, upgrade the Groq
-account to a paid plan from the billing settings in the Groq console, or point `Model` at a
-model with higher limits.
+#### Groq free tier: limits and what they mean
 
-If a question fails, the page says why: `assistant_not_configured` means the key is missing or
-was rejected, `assistant_busy` means Groq's rate limit was hit (wait a few seconds) and
+The free tier needs no payment details and is enough to develop and demo the assistant, but
+its limits shape how the assistant behaves.
+
+**The limits.** Read from Groq's rate-limit response headers on a free key on 04/12/2026. They
+were the same for every tool-capable model on that key (`openai/gpt-oss-120b`,
+`openai/gpt-oss-20b` and `qwen/qwen3.8-27b`), so switching models does not raise them. Groq can
+change them at any time; see [Checking your allowance](#checking-your-allowance) for the
+current values on your own key.
+
+| Limit | Free tier | Resets |
+|---|---|---|
+| Tokens per minute | 8,000 | Continuously, within about a minute |
+| Requests per day | 1,000 | Over the day |
+
+**How tokens are counted.** A token is roughly three quarters of a word. Every call to the
+model counts:
+
+- **What is sent:** the system prompt, the description of every tool (all 19 go with every
+  call so the model can choose), the earlier turns of the chat and the results of any tools
+  already called. The tool descriptions alone are a large, fixed part of every call.
+- **What comes back:** the answer, plus the model's hidden reasoning before it.
+- **Reserved up front:** Groq counts the maximum answer length (`MaxAnswerTokens`) against the
+  minute's allowance when the call starts, not just what is actually used. That is why
+  `MaxAnswerTokens` is 1,536 rather than higher.
+
+**What one question costs.** A question is one model call per round:
+
+| Question | Model calls |
+|---|---|
+| Needs no tool ("hello") | 1 |
+| Needs one tool ("which category earns most?") | 2: choose the tool, then answer |
+| Needs two tools ("top customer and what they bought") | 3 |
+
+Because every call carries the tool list, one or two questions can use most of a minute's
+8,000 tokens. Requests per day count calls, not questions, so 1,000 requests is roughly 300 to
+500 questions a day.
+
+**What happens at the limit.** Groq answers `429 Too Many Requests` with a `Retry-After` time.
+The server waits that long (up to 60 seconds), tries again up to three times and keeps the
+whole question within `TimeoutSeconds` (120). The page keeps showing the thinking indicator
+meanwhile. In practice:
+
+- A single question answers in 1 to 3 seconds.
+- A question asked straight after another can take 20 to 40 seconds while the allowance
+  refills.
+- Only if the limit is still hit after the retries does the page show "busy"; wait a minute
+  and ask again.
+
+**Getting the most from the free tier.**
+
+- Ask one question at a time and wait for the answer.
+- Narrow the question: one category, a date range or "top 3" rather than everything.
+- Start a **New chat** when changing subject. Earlier turns travel with every question, so a
+  long thread costs more on each call.
+- Keep `ReasoningEffort` at `low`. In testing it cut the hidden reasoning from about 200 tokens
+  to about 45 per answer.
+- Lower `MaxHistoryMessages` if long threads keep hitting the limit.
+
+#### Checking your allowance
+
+Groq reports the limits and what is left on every response. This sends a five-token request and
+prints them (it uses about 10 tokens of the minute's allowance):
+
+```bash
+curl -s -D - -o /dev/null https://api.groq.com/openai/v1/chat/completions \
+  -H "Authorization: Bearer gsk_your_key_here" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"openai/gpt-oss-120b","max_tokens":5,"messages":[{"role":"user","content":"hi"}]}' \
+  | grep -i ratelimit
+```
+
+| Header | Meaning |
+|---|---|
+| `x-ratelimit-limit-tokens` | Tokens per minute on this key |
+| `x-ratelimit-remaining-tokens` | Tokens left in the current minute |
+| `x-ratelimit-reset-tokens` | Time until the token allowance is full again |
+| `x-ratelimit-limit-requests` | Requests per day |
+| `x-ratelimit-remaining-requests` | Requests left today |
+
+The Groq console also shows limits and usage per model.
+
+#### Moving beyond the free tier
+
+For more than development and demos, upgrade the account to a paid plan from the billing
+settings in the Groq console. Paid plans raise the per-minute and per-day limits and are
+charged per token; prices are on Groq's pricing page. Nothing in this project changes: the
+same key keeps working with higher limits.
+
+**Data sent to Groq.** Tool results go to Groq with each question and they can include
+customer names, email addresses and order details. That is fine for the seeded development
+data. Before using the assistant with real customers, check that Groq's data terms are
+acceptable or swap `IAssistantChatModel` for a model you host yourself (see
+`Backend/src/Api/ShopHub.Api/Assistant/`).
+
+#### When a question fails
+
+The page says why: `assistant_not_configured` means the key is missing or
+was rejected, `assistant_busy` means Groq's rate limit was still hit after the retries (wait a minute) and
 `assistant_timeout` means the question took longer than `TimeoutSeconds`.
 
 ### 2. Database

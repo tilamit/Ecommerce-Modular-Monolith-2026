@@ -14,6 +14,17 @@ const TOOL_LABELS: Record<string, string> = {
   get_recent_orders: 'Recent orders',
   get_sales_summary: 'Sales',
   find_customer: 'Customer',
+  get_top_customers: 'Top customers',
+  get_customer_purchase_details: 'Customer purchases',
+  get_customer_segments: 'Customer segments',
+  get_guest_order_summary: 'Guest orders',
+  get_product_sales: 'Product sales',
+  get_sales_by_category: 'Sales by category',
+  get_top_products_by_category: 'Top products by category',
+  get_top_products_by_category_registered: 'Top products by category (customers)',
+  get_top_products_by_category_guests: 'Top products by category (guests)',
+  compare_category_purchases: 'Customers vs guests by category',
+  get_order_status_breakdown: 'Order statuses',
 };
 
 export const toolLabel = (name: string) => TOOL_LABELS[name] ?? name.replace(/_/g, ' ');

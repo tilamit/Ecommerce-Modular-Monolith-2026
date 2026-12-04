@@ -10,12 +10,14 @@ import { ChatBubble, ThinkingBubble, toolLabel } from '../components/ChatBubble'
 import { Composer } from '../components/Composer';
 
 const SUGGESTIONS = [
+  'Which customer has the highest purchases, and what did they buy?',
+  'Who are our most frequent buyers?',
+  'How many guest orders do we have, and how much did guests spend?',
+  'What are our best-selling products by units, and how much stock is left?',
+  'Which category brings in the most revenue?',
+  'Which products are purchased the most in each category?',
   'Which products are running low on stock?',
-  'Show me the 5 most recent orders',
-  'How much revenue did we make in the last 30 days?',
-  'Which categories have the most products?',
-  'What were our best-selling products this month?',
-  'Give me an overview of the store',
+  'What share of our customers come back to buy again?',
 ];
 
 /** Clients branch on the ProblemDetails code, never on the message. */

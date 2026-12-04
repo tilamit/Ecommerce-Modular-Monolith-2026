@@ -23,10 +23,25 @@ internal sealed class AssistantOptions
     /// <summary>Earlier turns sent with a question. A long thread makes a model wander.</summary>
     public int MaxHistoryMessages { get; set; } = 20;
 
-    public int MaxAnswerTokens { get; set; } = 1024;
+    /// <summary>
+    /// Output budget per model call. Reasoning models spend part of it thinking before they
+    /// write, so a category-by-category answer needs more than a one-line one.
+    /// </summary>
+    public int MaxAnswerTokens { get; set; } = 1536;
 
-    /// <summary>Wall clock for one question, tool calls included.</summary>
-    public int TimeoutSeconds { get; set; } = 60;
+    /// <summary>
+    /// <c>low</c>, <c>medium</c> or <c>high</c> for models that reason (gpt-oss, Qwen3), sent
+    /// as <c>reasoning_effort</c>. Low is plenty for picking a tool and reading numbers back,
+    /// and leaves more of the budget and the rate limit for the answer. Empty sends nothing,
+    /// for models that do not accept the parameter.
+    /// </summary>
+    public string? ReasoningEffort { get; set; } = "low";
+
+    /// <summary>
+    /// Wall clock for one question, tool calls and rate-limit waits included. Generous because
+    /// on a free tier a comparison question can wait out a per-minute token limit twice.
+    /// </summary>
+    public int TimeoutSeconds { get; set; } = 120;
 
     public bool IsConfigured => !string.IsNullOrWhiteSpace(ApiKey);
 }

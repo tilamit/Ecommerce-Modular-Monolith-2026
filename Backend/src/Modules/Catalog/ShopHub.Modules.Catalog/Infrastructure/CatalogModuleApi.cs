@@ -225,6 +225,31 @@ internal sealed class CatalogModuleApi(CatalogDbContext db, ICatalogCacheInvalid
                 db.Products.Count(p => p.CategoryId == c.Id && p.IsActive)))
             .ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<ProductCategoryDto>> GetProductCategoriesAsync(
+        IReadOnlyCollection<Guid> productIds,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(productIds);
+
+        if (productIds.Count == 0)
+        {
+            return [];
+        }
+
+        var ids = productIds.Distinct().ToArray();
+
+        // IgnoreQueryFilters: a product deleted since it was sold still has a category its
+        // revenue belongs to.
+        return await db.Products
+            .IgnoreQueryFilters()
+            .Where(p => ids.Contains(p.Id))
+            .Select(p => new ProductCategoryDto(
+                p.Id,
+                p.CategoryId,
+                db.Categories.IgnoreQueryFilters().Where(c => c.Id == p.CategoryId).Select(c => c.Name).FirstOrDefault() ?? "(unknown)"))
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task<CatalogCountsDto> GetActiveCountsAsync(CancellationToken cancellationToken = default)
     {
         // Aggregated in SQL rather than by materialising rows and counting them (spec §10.1).

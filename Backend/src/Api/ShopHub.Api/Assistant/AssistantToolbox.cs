@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using ShopHub.Modules.Catalog.Contracts;
 using ShopHub.Modules.Identity.Contracts;
 using ShopHub.Modules.Ordering.Contracts;
@@ -116,6 +117,155 @@ internal sealed class AssistantToolbox
                 [Permissions.UsersRead, Permissions.OrdersReadAll],
                 """{"type":"object","properties":{"email":{"type":"string"}},"required":["email"]}""",
                 FindCustomerAsync),
+            new(
+                "get_top_customers",
+                "Registered customers ranked by total spend or by number of orders, with order count, units bought, " +
+                "total and average order value, first and last order dates and the average days between orders. " +
+                "Use for 'best customer', 'highest purchases', 'who buys most often', 'frequent buyers' (rank_by orders, " +
+                "min_orders 2 or more). Guests are not included; use get_guest_order_summary for them.",
+                [Permissions.UsersRead, Permissions.OrdersReadAll],
+                """
+                {"type":"object","properties":{
+                  "rank_by":{"type":"string","enum":["spend","orders"],"description":"Default spend."},
+                  "min_orders":{"type":"integer","minimum":1,"maximum":1000,"description":"Only customers with at least this many orders. Default 1."},
+                  "from":{"type":"string","description":"yyyy-MM-dd, inclusive. Omit for all time."},
+                  "to":{"type":"string","description":"yyyy-MM-dd, inclusive. Omit for up to today."},
+                  "limit":{"type":"integer","minimum":1,"maximum":50,"description":"Default 10."}}}
+                """,
+                GetTopCustomersAsync),
+            new(
+                "get_customer_purchase_details",
+                "Everything one customer (by email) has bought: each product with units, amount and number of orders, " +
+                "plus their totals. Use after get_top_customers to show what the top customer bought.",
+                [Permissions.UsersRead, Permissions.OrdersReadAll],
+                """
+                {"type":"object","properties":{
+                  "email":{"type":"string"},
+                  "from":{"type":"string","description":"yyyy-MM-dd, inclusive. Omit for all time."},
+                  "to":{"type":"string","description":"yyyy-MM-dd, inclusive. Omit for up to today."},
+                  "limit":{"type":"integer","minimum":1,"maximum":50,"description":"Products to list. Default 10."}},
+                 "required":["email"]}
+                """,
+                GetCustomerPurchaseDetailsAsync),
+            new(
+                "get_customer_segments",
+                "How registered customers split by buying frequency: customers with orders, one-time buyers, repeat " +
+                "buyers, frequent buyers (5 or more orders), repeat rate and average orders and spend per customer.",
+                [Permissions.OrdersReadAll],
+                """
+                {"type":"object","properties":{
+                  "from":{"type":"string","description":"yyyy-MM-dd, inclusive. Omit for all time."},
+                  "to":{"type":"string","description":"yyyy-MM-dd, inclusive. Omit for up to today."}}}
+                """,
+                GetCustomerSegmentsAsync),
+            new(
+                "get_guest_order_summary",
+                "Guest checkouts (orders placed without an account): guest orders, distinct guests, revenue, average " +
+                "order value, units, the comparison with registered customers and guest share of revenue, the top guest " +
+                "buyers by spend and the products guests buy most.",
+                [Permissions.OrdersReadAll],
+                """
+                {"type":"object","properties":{
+                  "from":{"type":"string","description":"yyyy-MM-dd, inclusive. Omit for all time."},
+                  "to":{"type":"string","description":"yyyy-MM-dd, inclusive. Omit for up to today."},
+                  "limit":{"type":"integer","minimum":1,"maximum":20,"description":"Top guests and products to list. Default 5."}}}
+                """,
+                GetGuestOrderSummaryAsync),
+            new(
+                "get_product_sales",
+                "Products ranked by revenue or by units sold, with order count and current stock and price. Can be " +
+                "limited to guest or registered buyers. Use for best sellers, most popular products and slow movers.",
+                [Permissions.OrdersReadAll, Permissions.ProductsRead],
+                """
+                {"type":"object","properties":{
+                  "rank_by":{"type":"string","enum":["revenue","units"],"description":"Default revenue."},
+                  "buyers":{"type":"string","enum":["all","registered","guest"],"description":"Default all."},
+                  "from":{"type":"string","description":"yyyy-MM-dd, inclusive. Omit for all time."},
+                  "to":{"type":"string","description":"yyyy-MM-dd, inclusive. Omit for up to today."},
+                  "limit":{"type":"integer","minimum":1,"maximum":50,"description":"Default 10."}}}
+                """,
+                GetProductSalesAsync),
+            new(
+                "get_sales_by_category",
+                "Revenue, units sold and number of products sold per category, highest revenue first, with the total.",
+                [Permissions.OrdersReadAll, Permissions.CategoriesRead],
+                """
+                {"type":"object","properties":{
+                  "from":{"type":"string","description":"yyyy-MM-dd, inclusive. Omit for all time."},
+                  "to":{"type":"string","description":"yyyy-MM-dd, inclusive. Omit for up to today."}}}
+                """,
+                GetSalesByCategoryAsync),
+            new(
+                "get_top_products_by_category",
+                "For each category, the products bought the most, ranked by units sold (or revenue), with units, " +
+                "revenue, order count and current stock. Optionally only one category. Use for 'most purchased " +
+                "products in each category', 'category-wise best sellers', 'what sells best in Laptops'.",
+                [Permissions.OrdersReadAll, Permissions.CategoriesRead],
+                """
+                {"type":"object","properties":{
+                  "category":{"type":"string","description":"Part of a category name. Omit for every category."},
+                  "rank_by":{"type":"string","enum":["units","revenue"],"description":"Default units."},
+                  "per_category":{"type":"integer","minimum":1,"maximum":20,"description":"Products per category. Default 3."},
+                  "from":{"type":"string","description":"yyyy-MM-dd, inclusive. Omit for all time."},
+                  "to":{"type":"string","description":"yyyy-MM-dd, inclusive. Omit for up to today."}}}
+                """,
+                GetTopProductsByCategoryAsync),
+            new(
+                "get_top_products_by_category_registered",
+                "Like get_top_products_by_category, but counting only orders placed by registered customers " +
+                "(signed-in accounts). Per category it returns the total units and revenue from registered " +
+                "customers (categoryUnits, categoryRevenue) and their top products. Use for 'what do our customers " +
+                "buy most in each category', and with the guests version to compare customers and guests by category.",
+                [Permissions.OrdersReadAll, Permissions.CategoriesRead],
+                """
+                {"type":"object","properties":{
+                  "category":{"type":"string","description":"Part of a category name. Omit for every category."},
+                  "rank_by":{"type":"string","enum":["units","revenue"],"description":"Default units."},
+                  "per_category":{"type":"integer","minimum":1,"maximum":20,"description":"Products per category. Default 3."},
+                  "from":{"type":"string","description":"yyyy-MM-dd, inclusive. Omit for all time."},
+                  "to":{"type":"string","description":"yyyy-MM-dd, inclusive. Omit for up to today."}}}
+                """,
+                (args, ct) => TopProductsByCategoryAsync(args, BuyerType.Registered, ct)),
+            new(
+                "get_top_products_by_category_guests",
+                "Like get_top_products_by_category, but counting only guest checkouts (orders placed without an " +
+                "account). Per category it returns the total units and revenue from guests (categoryUnits, " +
+                "categoryRevenue) and their top products. Use for 'what do guests buy most in each category'. To " +
+                "compare guests with registered customers category by category, call this and " +
+                "get_top_products_by_category_registered and compare the categoryUnits or categoryRevenue totals.",
+                [Permissions.OrdersReadAll, Permissions.CategoriesRead],
+                """
+                {"type":"object","properties":{
+                  "category":{"type":"string","description":"Part of a category name. Omit for every category."},
+                  "rank_by":{"type":"string","enum":["units","revenue"],"description":"Default units."},
+                  "per_category":{"type":"integer","minimum":1,"maximum":20,"description":"Products per category. Default 3."},
+                  "from":{"type":"string","description":"yyyy-MM-dd, inclusive. Omit for all time."},
+                  "to":{"type":"string","description":"yyyy-MM-dd, inclusive. Omit for up to today."}}}
+                """,
+                (args, ct) => TopProductsByCategoryAsync(args, BuyerType.Guest, ct)),
+            new(
+                "compare_category_purchases",
+                "Registered customers against guests, category by category: units and revenue from each, each " +
+                "group's most-bought product and which group buys more. Use for any customers-versus-guests " +
+                "comparison by category, such as 'where do guests buy more than customers'.",
+                [Permissions.OrdersReadAll, Permissions.CategoriesRead],
+                """
+                {"type":"object","properties":{
+                  "from":{"type":"string","description":"yyyy-MM-dd, inclusive. Omit for all time."},
+                  "to":{"type":"string","description":"yyyy-MM-dd, inclusive. Omit for up to today."}}}
+                """,
+                CompareCategoryPurchasesAsync),
+            new(
+                "get_order_status_breakdown",
+                "Number of orders and their amount per status (Pending, Confirmed, Processing, Shipped, Delivered, " +
+                "Cancelled, Refunded), including cancelled and refunded. Use for 'how many orders were cancelled'.",
+                [Permissions.OrdersReadAll],
+                """
+                {"type":"object","properties":{
+                  "from":{"type":"string","description":"yyyy-MM-dd, inclusive. Omit for all time."},
+                  "to":{"type":"string","description":"yyyy-MM-dd, inclusive. Omit for up to today."}}}
+                """,
+                GetOrderStatusBreakdownAsync),
         ];
     }
 
@@ -301,6 +451,367 @@ internal sealed class AssistantToolbox
         };
     }
 
+    private async Task<object?> GetTopCustomersAsync(JsonElement args, CancellationToken cancellationToken)
+    {
+        var window = Window(args);
+        var rankBy = Choice(args, "rank_by", "spend", "spend", "orders");
+
+        var rows = await _ordering.GetTopCustomersAsync(
+            new CustomerRankingQuery(window, rankBy, Number(args, "min_orders", 1, 1, 1000), Number(args, "limit", DefaultTake, 1, 50)),
+            cancellationToken);
+
+        var users = await UsersByIdAsync(rows.Select(r => r.UserId), cancellationToken);
+
+        return new
+        {
+            Period = Describe(window),
+            RankedBy = rankBy,
+            Count = rows.Count,
+            Customers = rows.Select((r, index) => new
+            {
+                Rank = index + 1,
+                Name = users.TryGetValue(r.UserId, out var u) ? u.FullName : "(unknown)",
+                Email = u?.Email,
+                AccountActive = u?.IsActive,
+                r.OrderCount,
+                r.UnitsBought,
+                r.TotalSpent,
+                r.AverageOrderValue,
+                r.FirstOrderUtc,
+                r.LastOrderUtc,
+                AverageDaysBetweenOrders = r.OrderCount > 1
+                    ? Math.Round((r.LastOrderUtc - r.FirstOrderUtc).TotalDays / (r.OrderCount - 1), 1)
+                    : (double?)null,
+                r.CurrencyCode,
+            }),
+        };
+    }
+
+    private async Task<object?> GetCustomerPurchaseDetailsAsync(JsonElement args, CancellationToken cancellationToken)
+    {
+        var email = Text(args, "email")
+            ?? throw new ToolArgumentException("email is required.");
+        var window = Window(args);
+
+        var userId = await _identity.FindUserIdByEmailAsync(email, cancellationToken);
+
+        if (userId is null)
+        {
+            return new { Found = false, Email = email };
+        }
+
+        var users = await UsersByIdAsync([userId.Value], cancellationToken);
+        var products = await _ordering.GetCustomerProductPurchasesAsync(
+            userId.Value,
+            window,
+            Number(args, "limit", 10, 1, 50),
+            cancellationToken);
+
+        return new
+        {
+            Found = true,
+            Period = Describe(window),
+            Name = users.TryGetValue(userId.Value, out var user) ? user.FullName : null,
+            user?.Email,
+            // Totals over the products listed, computed here so the model never adds them up.
+            ProductsListed = products.Count,
+            UnitsAcrossListedProducts = products.Sum(p => p.UnitsSold),
+            AmountAcrossListedProducts = products.Sum(p => p.Revenue),
+            CurrencyCode = "USD",
+            Products = products.Select(p => new { p.ProductName, p.Sku, p.UnitsSold, Amount = p.Revenue, OrdersContaining = p.OrderCount }),
+        };
+    }
+
+    private async Task<object?> GetCustomerSegmentsAsync(JsonElement args, CancellationToken cancellationToken)
+    {
+        var window = Window(args);
+        var segments = await _ordering.GetCustomerSegmentsAsync(window, cancellationToken);
+
+        return new { Period = Describe(window), Segments = segments };
+    }
+
+    private async Task<object?> GetGuestOrderSummaryAsync(JsonElement args, CancellationToken cancellationToken)
+    {
+        var window = Window(args);
+        var summary = await _ordering.GetGuestOrderSummaryAsync(window, Number(args, "limit", 5, 1, 20), cancellationToken);
+
+        return new { Period = Describe(window), Summary = summary };
+    }
+
+    private async Task<object?> GetProductSalesAsync(JsonElement args, CancellationToken cancellationToken)
+    {
+        var window = Window(args);
+        var rankBy = Choice(args, "rank_by", "revenue", "revenue", "units");
+        var buyers = Choice(args, "buyers", "all", "all", "registered", "guest") switch
+        {
+            "registered" => BuyerType.Registered,
+            "guest" => BuyerType.Guest,
+            _ => BuyerType.All,
+        };
+
+        var sales = await _ordering.GetProductSalesAsync(
+            new ProductSalesQuery(window, rankBy, buyers, Number(args, "limit", DefaultTake, 1, 50)),
+            cancellationToken);
+
+        // Stock and price now come from Catalog; what was sold comes from Ordering's snapshots.
+        var current = (await _catalog.GetProductSnapshotsAsync([.. sales.Select(s => s.ProductId)], cancellationToken))
+            .ToDictionary(p => p.Id);
+
+        return new
+        {
+            Period = Describe(window),
+            RankedBy = rankBy,
+            Buyers = buyers.ToString(),
+            Count = sales.Count,
+            CurrencyCode = "USD",
+            Products = sales.Select((s, index) => new
+            {
+                Rank = index + 1,
+                s.ProductName,
+                s.Sku,
+                s.UnitsSold,
+                s.Revenue,
+                s.OrderCount,
+                CurrentStock = current.TryGetValue(s.ProductId, out var p) ? p.StockQuantity : (int?)null,
+                CurrentPrice = p?.Price,
+                StillActive = p?.IsActive,
+            }),
+        };
+    }
+
+    private async Task<object?> GetSalesByCategoryAsync(JsonElement args, CancellationToken cancellationToken)
+    {
+        const int MaxProducts = 500;
+
+        var window = Window(args);
+        var sales = await _ordering.GetProductSalesAsync(
+            new ProductSalesQuery(window, "revenue", BuyerType.All, MaxProducts),
+            cancellationToken);
+
+        var categories = (await _catalog.GetProductCategoriesAsync([.. sales.Select(s => s.ProductId)], cancellationToken))
+            .ToDictionary(c => c.ProductId, c => c.CategoryName);
+
+        var perCategory = sales
+            .GroupBy(s => categories.GetValueOrDefault(s.ProductId, "(unknown)"))
+            .Select(g => new
+            {
+                Category = g.Key,
+                Revenue = g.Sum(s => s.Revenue),
+                UnitsSold = g.Sum(s => s.UnitsSold),
+                ProductsSold = g.Count(),
+                TopProduct = g.OrderByDescending(s => s.Revenue).First().ProductName,
+            })
+            .OrderByDescending(c => c.Revenue)
+            .ThenBy(c => c.Category, StringComparer.Ordinal)
+            .ToList();
+
+        return new
+        {
+            Period = Describe(window),
+            CurrencyCode = "USD",
+            TotalRevenue = perCategory.Sum(c => c.Revenue),
+            TotalUnits = perCategory.Sum(c => c.UnitsSold),
+            // Only the 500 best-selling products are rolled up; say so if that cut anything off.
+            Partial = sales.Count == MaxProducts,
+            Categories = perCategory,
+        };
+    }
+
+    /// <summary>
+    /// Both buyer groups side by side per category, compared here so the model reads a result
+    /// rather than lining up two tool outputs itself, which it does unreliably.
+    /// </summary>
+    private async Task<object?> CompareCategoryPurchasesAsync(JsonElement args, CancellationToken cancellationToken)
+    {
+        const int MaxProducts = 500;
+
+        var window = Window(args);
+        var registered = await _ordering.GetProductSalesAsync(
+            new ProductSalesQuery(window, "units", BuyerType.Registered, MaxProducts), cancellationToken);
+        var guests = await _ordering.GetProductSalesAsync(
+            new ProductSalesQuery(window, "units", BuyerType.Guest, MaxProducts), cancellationToken);
+
+        var categories = (await _catalog.GetProductCategoriesAsync(
+                [.. registered.Concat(guests).Select(s => s.ProductId).Distinct()], cancellationToken))
+            .ToDictionary(c => c.ProductId, c => c.CategoryName);
+
+        string CategoryOf(ProductSalesDto sale) => categories.GetValueOrDefault(sale.ProductId, "(unknown)");
+
+        var byCategoryRegistered = registered.GroupBy(CategoryOf).ToDictionary(g => g.Key, g => g.ToList());
+        var byCategoryGuests = guests.GroupBy(CategoryOf).ToDictionary(g => g.Key, g => g.ToList());
+
+        var rows = byCategoryRegistered.Keys.Union(byCategoryGuests.Keys)
+            .Select(category =>
+            {
+                var r = byCategoryRegistered.GetValueOrDefault(category) ?? [];
+                var g = byCategoryGuests.GetValueOrDefault(category) ?? [];
+                var registeredUnits = r.Sum(s => s.UnitsSold);
+                var guestUnits = g.Sum(s => s.UnitsSold);
+
+                return new
+                {
+                    Category = category,
+                    RegisteredUnits = registeredUnits,
+                    RegisteredRevenue = r.Sum(s => s.Revenue),
+                    GuestUnits = guestUnits,
+                    GuestRevenue = g.Sum(s => s.Revenue),
+                    // Lists arrive ranked by units, so the first is the most bought.
+                    TopRegisteredProduct = r.Count > 0 ? $"{r[0].ProductName} ({r[0].UnitsSold} units)" : null,
+                    TopGuestProduct = g.Count > 0 ? $"{g[0].ProductName} ({g[0].UnitsSold} units)" : null,
+                    BuysMoreUnits = guestUnits > registeredUnits ? "guests" : guestUnits < registeredUnits ? "registered" : "equal",
+                };
+            })
+            .OrderByDescending(c => c.RegisteredUnits + c.GuestUnits)
+            .ThenBy(c => c.Category, StringComparer.Ordinal)
+            .ToList();
+
+        return new
+        {
+            Period = Describe(window),
+            CurrencyCode = "USD",
+            CategoriesWhereGuestsBuyMore = rows.Where(c => c.BuysMoreUnits == "guests").Select(c => c.Category),
+            CategoriesWhereRegisteredBuyMore = rows.Where(c => c.BuysMoreUnits == "registered").Select(c => c.Category),
+            Partial = registered.Count == MaxProducts || guests.Count == MaxProducts,
+            Categories = rows,
+        };
+    }
+
+    private Task<object?> GetTopProductsByCategoryAsync(JsonElement args, CancellationToken cancellationToken) =>
+        TopProductsByCategoryAsync(args, BuyerType.All, cancellationToken);
+
+    /// <summary>
+    /// The top products per category, counting all buyers, registered customers only or guests
+    /// only. One implementation behind three tools: a separate tool per buyer type is easier for
+    /// the model to pick correctly than a parameter it has to remember to set.
+    /// </summary>
+    private async Task<object?> TopProductsByCategoryAsync(
+        JsonElement args,
+        BuyerType buyers,
+        CancellationToken cancellationToken)
+    {
+        const int MaxProducts = 500;
+
+        var window = Window(args);
+        var rankBy = Choice(args, "rank_by", "units", "units", "revenue");
+        var perCategory = Number(args, "per_category", 3, 1, 20);
+        var categoryFilter = Text(args, "category");
+
+        // Every sold product, ranked once in SQL; grouping by category happens here because
+        // the category lives in Catalog and the sales in Ordering.
+        var sales = await _ordering.GetProductSalesAsync(
+            new ProductSalesQuery(window, rankBy, buyers, MaxProducts),
+            cancellationToken);
+
+        var ids = sales.Select(s => s.ProductId).ToArray();
+        var categories = (await _catalog.GetProductCategoriesAsync(ids, cancellationToken))
+            .ToDictionary(c => c.ProductId, c => c.CategoryName);
+        var current = (await _catalog.GetProductSnapshotsAsync(ids, cancellationToken))
+            .ToDictionary(p => p.Id);
+
+        var groups = sales
+            .GroupBy(s => categories.GetValueOrDefault(s.ProductId, "(unknown)"))
+            .Where(g => categoryFilter is null || g.Key.Contains(categoryFilter, StringComparison.OrdinalIgnoreCase))
+            .Select(g => new
+            {
+                Category = g.Key,
+                CategoryUnits = g.Sum(s => s.UnitsSold),
+                CategoryRevenue = g.Sum(s => s.Revenue),
+                ProductsSold = g.Count(),
+                // Already ranked by the query, so the first N in each group are its top N.
+                TopProducts = g.Take(perCategory).Select((s, index) => new
+                {
+                    Rank = index + 1,
+                    s.ProductName,
+                    s.Sku,
+                    s.UnitsSold,
+                    s.Revenue,
+                    s.OrderCount,
+                    CurrentStock = current.TryGetValue(s.ProductId, out var p) ? p.StockQuantity : (int?)null,
+                }),
+            })
+            .OrderByDescending(g => rankBy == "units" ? g.CategoryUnits : g.CategoryRevenue)
+            .ThenBy(g => g.Category, StringComparer.Ordinal)
+            .ToList();
+
+        return new
+        {
+            Period = Describe(window),
+            Buyers = buyers switch
+            {
+                BuyerType.Registered => "registered customers only",
+                BuyerType.Guest => "guest checkouts only",
+                _ => "all buyers",
+            },
+            RankedBy = rankBy,
+            CurrencyCode = "USD",
+            CategoryFilter = categoryFilter,
+            Count = groups.Count,
+            Partial = sales.Count == MaxProducts,
+            Categories = groups,
+        };
+    }
+
+    private async Task<object?> GetOrderStatusBreakdownAsync(JsonElement args, CancellationToken cancellationToken)
+    {
+        var window = Window(args);
+        var rows = await _ordering.GetOrderStatusBreakdownAsync(window, cancellationToken);
+
+        return new
+        {
+            Period = Describe(window),
+            CurrencyCode = "USD",
+            TotalOrders = rows.Sum(r => r.OrderCount),
+            TotalAmount = rows.Sum(r => r.Amount),
+            Statuses = rows,
+        };
+    }
+
+    private async Task<Dictionary<Guid, UserSummaryDto>> UsersByIdAsync(
+        IEnumerable<Guid> ids,
+        CancellationToken cancellationToken)
+    {
+        var distinct = ids.Distinct().ToArray();
+
+        return distinct.Length == 0
+            ? []
+            : (await _identity.GetUserSummariesAsync(distinct, cancellationToken)).ToDictionary(u => u.Id);
+    }
+
+    /// <summary>The optional <c>from</c> / <c>to</c> pair every analytics tool takes.</summary>
+    private static SalesWindow Window(JsonElement args)
+    {
+        var from = Date(args, "from");
+        var to = Date(args, "to");
+
+        if (from is not null && to is not null && from > to)
+        {
+            throw new ToolArgumentException("from must be on or before to.");
+        }
+
+        return new SalesWindow(from, to);
+    }
+
+    private static object Describe(SalesWindow window) => new
+    {
+        From = window.From?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "beginning",
+        To = window.To?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "today",
+    };
+
+    /// <summary>One of a fixed set of values, case-insensitive; anything else is reported to the model.</summary>
+    private static string Choice(JsonElement args, string name, string fallback, params string[] allowed)
+    {
+        var value = Text(args, name)?.ToLowerInvariant();
+
+        if (value is null)
+        {
+            return fallback;
+        }
+
+        return allowed.Contains(value, StringComparer.Ordinal)
+            ? value
+            : throw new ToolArgumentException($"{name} must be one of {string.Join(", ", allowed)}.");
+    }
+
     private static string? Text(JsonElement args, string name) =>
         args.ValueKind == JsonValueKind.Object
         && args.TryGetProperty(name, out var value)
@@ -356,10 +867,37 @@ internal sealed record AssistantTool(
     string ParametersSchema,
     Func<JsonElement, CancellationToken, Task<object?>> InvokeAsync)
 {
+    /// <summary>
+    /// The schema as the model sees it, with every optional argument also allowed to be null.
+    /// Models write <c>"from": null</c> to mean "not given", and a provider that validates
+    /// tool calls against the schema (Groq does) rejects the whole call otherwise. The
+    /// argument readers already treat null as absent.
+    /// </summary>
     public AssistantToolDefinition ToDefinition()
     {
-        using var schema = JsonDocument.Parse(ParametersSchema);
-        return new AssistantToolDefinition(Name, Description, schema.RootElement.Clone());
+        var schema = JsonNode.Parse(ParametersSchema)!.AsObject();
+        var required = schema["required"]?.AsArray().Select(r => r!.GetValue<string>()).ToHashSet(StringComparer.Ordinal) ?? [];
+
+        if (schema["properties"] is JsonObject properties)
+        {
+            foreach (var (name, node) in properties)
+            {
+                if (required.Contains(name) || node is not JsonObject property || property["type"] is not JsonValue type)
+                {
+                    continue;
+                }
+
+                property["type"] = new JsonArray(type.GetValue<string>(), "null");
+
+                if (property["enum"] is JsonArray values)
+                {
+                    values.Add(null);
+                }
+            }
+        }
+
+        using var document = JsonDocument.Parse(schema.ToJsonString());
+        return new AssistantToolDefinition(Name, Description, document.RootElement.Clone());
     }
 }
 

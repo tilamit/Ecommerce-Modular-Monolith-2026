@@ -166,6 +166,14 @@ to. Append-only: there is no update endpoint and no delete endpoint.
 
 ![Audit trail with an entry expanded](assets/screenshots/audit-trail.png)
 
+### AI assistant chat
+
+The **AI Assistant** menu item and a chat in progress. Each answer is built from live store
+data through read-only tools and shows how long it took and which tools it came from. The
+thread is kept for the browser session, so follow-up questions build on earlier ones.
+
+![AI assistant chat with the admin sidebar, a question about revenue by category and a follow-up about the top products in each category](assets/screenshots/ai-assistant.png)
+
 ### API reference
 
 Scalar over the first-party OpenAPI document, Development only.
@@ -574,6 +582,8 @@ save that leaves the list as it was writes nothing.
 
 ### AI assistant
 
+![AI assistant chat with the admin sidebar](assets/screenshots/ai-assistant.png)
+
 **AI Assistant** in the admin sidebar opens a chat where an administrator asks questions in
 plain English, such as "which products are running low on stock", "show me order SH-1042" or
 "how much revenue did we make last month", and gets an answer built from live store data.
@@ -593,10 +603,54 @@ each one a read-only call to a module's `Contracts` interface, and decides which
 | Recent orders | Newest orders across all customers, optionally by status | Ordering, Identity |
 | Sales | Orders, revenue and top products between two dates | Ordering |
 | Customer | A customer by email with their order totals and recent orders | Identity, Ordering |
+| Top customers | Registered customers ranked by spend or by number of orders, with units, average order value, first and last order and average days between orders | Ordering, Identity |
+| Customer purchases | Every product one customer bought, with units, amount and how many orders it was in | Ordering, Identity |
+| Customer segments | One-time, repeat and frequent (5+ orders) buyers, repeat rate, average orders and spend per customer | Ordering |
+| Guest orders | Guest checkouts against registered ones, guest share of revenue, the top guest buyers and what guests buy | Ordering |
+| Product sales | Products ranked by revenue or units, for all, guest or registered buyers, with current stock and price | Ordering, Catalog |
+| Sales by category | Revenue, units and products sold per category | Ordering, Catalog |
+| Top products by category | The most-purchased products in each category (or one category), by units or revenue, with current stock | Ordering, Catalog |
+| Top products by category (customers) | The same, counting only orders from registered customers | Ordering, Catalog |
+| Top products by category (guests) | The same, counting only guest checkouts (no account) | Ordering, Catalog |
+| Customers vs guests by category | Units and revenue from registered customers and from guests per category, each group's top product and which group buys more | Ordering, Catalog |
+| Order statuses | Order count and amount per status, cancelled and refunded included | Ordering |
+
+Every analytics tool takes an optional date range; the model turns "last month" or "this year"
+into dates itself, and no range means all time. Revenue counts every order that was not
+cancelled or refunded.
 
 The server runs the tools the model asks for, hands the results back and loops until the
-model answers, with a cap on rounds and a 60-second limit per question. Each answer shows which
-tools it came from.
+model answers, with a cap of five rounds and a 120-second limit per question. Each answer shows
+which tools it came from.
+
+#### Questions it can answer
+
+A single question often needs more than one tool, and the model chains them on its own:
+
+| Question | Tools it uses |
+|---|---|
+| Which customer has the highest purchases, and what did they buy? | Top customers, then Customer purchases for that customer's email |
+| Who are our most frequent buyers, and how often do they order? | Top customers ranked by orders, with a minimum order count |
+| How many guest orders do we have, and how much did guests spend compared with members? | Guest orders |
+| What do guests buy most? | Guest orders, or Product sales for guest buyers |
+| What are our best sellers by units this year, and how much stock is left? | Product sales (stock comes from Catalog) |
+| Which category brings in the most revenue? | Sales by category |
+| Which products are purchased the most in each category? | Top products by category |
+| What sells best in Laptops this year? | Top products by category, narrowed to one category |
+| Which products do registered customers buy most in each category, and which do guests buy? | Top products by category (customers), then Top products by category (guests) |
+| In which categories do guests buy more than registered customers? | Customers vs guests by category |
+| How many orders were cancelled last month, and what were they worth? | Order statuses |
+| What share of our customers come back to buy again? | Customer segments |
+| Show me order SH-1042 and tell me about the customer who placed it | Order details, then Customer |
+| Which products are out of stock? | Inventory stock with a threshold of 0 |
+
+Follow-up questions work too ("and what about last month?", "how much does the first one
+cost?"), because each question is sent with the earlier turns of the chat.
+
+None of this needs new HTTP endpoints. The tools call the modules in-process through their
+`Contracts` interfaces, the same way the dashboards do, so the analytics queries are
+`Contracts` methods (`GetTopCustomersAsync`, `GetGuestOrderSummaryAsync`,
+`GetProductSalesAsync` and so on) that aggregate in SQL inside the module that owns the data.
 
 #### Guarantees
 
@@ -1234,12 +1288,75 @@ dotnet user-secrets --project src/Api/ShopHub.Api set "Seed:AdminPassword"    "<
 dotnet user-secrets --project src/Api/ShopHub.Api set "Seed:CustomerPassword" "<your password>"
 ```
 
-The AI assistant is optional. To enable it, add a Groq API key (or the key of any
-OpenAI-compatible endpoint set in `Assistant:BaseUrl`):
+The AI assistant is optional and needs a fourth value, an API key. Without it everything else
+works and the assistant page explains that it is not configured. See
+[Setting up the AI assistant](#setting-up-the-ai-assistant) below.
+
+#### Setting up the AI assistant
+
+The assistant uses [Groq](https://groq.com), which runs open models behind an
+OpenAI-compatible API and has a free tier that is enough for development.
+
+**1. Create a Groq account**
+
+1. Open [console.groq.com](https://console.groq.com).
+2. Sign up with Google, GitHub or an email address. With email, open the link Groq sends to
+   confirm it.
+3. You land in the Groq console. No payment details are needed for the free tier.
+
+**2. Generate an API key**
+
+1. In the console, open **API Keys** ([console.groq.com/keys](https://console.groq.com/keys)).
+2. Select **Create API Key**, give it a name such as `shophub-dev` and create it.
+3. Copy the key straight away. It starts with `gsk_` and is shown only once; if you lose it,
+   delete it and create another.
+
+**3. Add the key to this project**
+
+Store it as a user-secret, like the other three values. Never put it in `appsettings.json`:
+that file is committed, and a key pushed to a public repository is found and revoked within
+minutes.
 
 ```bash
-dotnet user-secrets --project src/Api/ShopHub.Api set "Assistant:ApiKey" "<your key>"
+cd Backend
+dotnet user-secrets --project src/Api/ShopHub.Api set "Assistant:ApiKey" "gsk_your_key_here"
 ```
+
+Outside Development, set the environment variable `Assistant__ApiKey` instead.
+
+**4. Check it works**
+
+1. Start the API and the frontend (see [Run the API](#3-run-the-api) and
+   [Run the frontend](#4-run-the-frontend)).
+2. Sign in as the admin and open **AI Assistant** in the sidebar.
+3. The header shows the model name and no "not configured" warning. Ask one of the suggested
+   questions.
+
+**Changing the model or provider**
+
+Everything except the key is in the `Assistant` section of `appsettings.json`:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `BaseUrl` | `https://api.groq.com/openai/v1/` | Any OpenAI-compatible endpoint |
+| `Model` | `openai/gpt-oss-120b` | Must support tool calling. The models your key can use are listed under **Models** in the Groq console |
+| `MaxToolRounds` | `5` | Rounds of tool calls before an answer is forced |
+| `MaxHistoryMessages` | `20` | Earlier chat turns sent with each question |
+| `MaxAnswerTokens` | `1536` | Upper bound on the length of an answer, reasoning included. An answer that reaches it ends with a note asking for fewer items |
+| `ReasoningEffort` | `low` | Sent as `reasoning_effort` to models that reason (gpt-oss, Qwen3). Low saves tokens and rate limit; leave empty for models that do not accept it |
+| `TimeoutSeconds` | `120` | Wall-clock limit for one question, rate-limit waits included |
+
+**Free tier limits.** Groq's free tier allows about 8,000 tokens per minute for this model,
+and a question that chains two tools uses a large share of that. When the limit is reached the
+server waits as long as Groq asks (up to a minute) and retries, so several questions in quick
+succession get slower answers rather than errors. Each model call also reserves its maximum
+answer length against that limit, which is why `MaxAnswerTokens` is kept moderate. For heavier use, upgrade the Groq
+account to a paid plan from the billing settings in the Groq console, or point `Model` at a
+model with higher limits.
+
+If a question fails, the page says why: `assistant_not_configured` means the key is missing or
+was rejected, `assistant_busy` means Groq's rate limit was hit (wait a few seconds) and
+`assistant_timeout` means the question took longer than `TimeoutSeconds`.
 
 ### 2. Database
 

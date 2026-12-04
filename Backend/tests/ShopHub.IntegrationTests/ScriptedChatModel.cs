@@ -12,6 +12,24 @@ internal sealed class ScriptedChatModel : IAssistantChatModel
 {
     private static readonly (string Keyword, string Tool, string Arguments)[] Script =
     [
+        // Most specific first: the first keyword found in the question wins.
+        ("compare customers and guests", "compare_category_purchases", "{}"),
+        ("top customers", "get_top_customers", """{"rank_by":"spend","limit":5}"""),
+        ("frequent buyers", "get_top_customers", """{"rank_by":"orders","min_orders":2}"""),
+        ("customer purchases", "get_customer_purchase_details", """{"email":"ada@example.com"}"""),
+        ("segments", "get_customer_segments", "{}"),
+        ("guests", "get_guest_order_summary", """{"limit":3}"""),
+        ("best sellers", "get_product_sales", """{"rank_by":"units","buyers":"all","limit":5}"""),
+        ("guest products", "get_product_sales", """{"buyers":"guest"}"""),
+        ("registered per category", "get_top_products_by_category_registered", """{"per_category":2}"""),
+        ("guest per category", "get_top_products_by_category_guests", """{"per_category":2,"rank_by":"revenue"}"""),
+        ("most purchased per category", "get_top_products_by_category", """{"per_category":2,"rank_by":"units"}"""),
+        ("best in one category", "get_top_products_by_category", """{"category":"zzz-no-such-category"}"""),
+        ("null dates", "get_sales_by_category", """{"from":null,"to":null}"""),
+        ("by category", "get_sales_by_category", "{}"),
+        ("status breakdown", "get_order_status_breakdown", """{"from":"2020-01-01"}"""),
+        ("bad buyers", "get_product_sales", """{"buyers":"everyone"}"""),
+        ("reversed window", "get_top_customers", """{"from":"2026-02-01","to":"2026-01-01"}"""),
         ("overview", "get_store_overview", "{}"),
         ("low stock", "get_low_stock_products", """{"threshold":100000,"limit":5}"""),
         ("products", "search_products", """{"limit":5}"""),
@@ -39,6 +57,12 @@ internal sealed class ScriptedChatModel : IAssistantChatModel
         }
 
         var question = messages[^1].Content ?? string.Empty;
+
+        // A model that runs out of output budget mid-answer.
+        if (question.Contains("cut short", StringComparison.OrdinalIgnoreCase))
+        {
+            return Task.FromResult(new ChatModelReply("- Laptops: Laptop Model 097\n- Audio:", [], Truncated: true));
+        }
 
         foreach (var (keyword, tool, arguments) in Script)
         {

@@ -112,7 +112,7 @@ describe('AssistantPage', () => {
     const user = userEvent.setup();
     renderPage();
 
-    await user.click(screen.getByRole('button', { name: 'Show me the 5 most recent orders' }));
+    await user.click(screen.getByRole('button', { name: 'Who are our most frequent buyers?' }));
     await screen.findByText('Done');
     await user.click(screen.getByRole('button', { name: 'New chat' }));
 

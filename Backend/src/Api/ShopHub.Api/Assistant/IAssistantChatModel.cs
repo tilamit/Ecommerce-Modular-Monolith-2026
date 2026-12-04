@@ -30,8 +30,11 @@ internal sealed record ChatMessage(
 /// <summary>A tool the model asked for. <see cref="Arguments"/> is the raw JSON it produced.</summary>
 internal sealed record ChatToolCall(string Id, string Name, string Arguments);
 
-/// <summary>Either a final answer in <see cref="Content"/> or tool calls to run first.</summary>
-internal sealed record ChatModelReply(string? Content, IReadOnlyList<ChatToolCall> ToolCalls);
+/// <summary>
+/// Either a final answer in <see cref="Content"/> or tool calls to run first.
+/// <see cref="Truncated"/> is true when the model hit the output limit mid-answer.
+/// </summary>
+internal sealed record ChatModelReply(string? Content, IReadOnlyList<ChatToolCall> ToolCalls, bool Truncated = false);
 
 /// <summary>A tool as the model sees it: a name, prose and a JSON Schema for its arguments.</summary>
 internal sealed record AssistantToolDefinition(string Name, string Description, JsonElement Parameters);

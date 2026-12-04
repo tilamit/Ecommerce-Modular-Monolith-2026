@@ -10,6 +10,7 @@ import {
   ScrollText,
   ShieldCheck,
   History,
+  Sparkles,
   UserRound,
   Menu,
   X,
@@ -39,6 +40,7 @@ const ICONS: Record<string, LucideIcon> = {
   'shield-check': ShieldCheck,
   history: History,
   user: UserRound,
+  sparkles: Sparkles,
 };
 
 const iconFor = (name?: string | null): LucideIcon => ICONS[name ?? ''] ?? LayoutDashboard;

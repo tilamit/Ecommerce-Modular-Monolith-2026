@@ -36,6 +36,7 @@ A solution with folders named "Modules" that freely reference each other is a la
   - [Offers](#offers)
   - [Deleting records](#deleting-records)
   - [Audit trail](#audit-trail)
+  - [AI assistant](#ai-assistant)
 - [Why a modular monolith](#why-a-modular-monolith)
 - [Modular monolith vs microservices](#modular-monolith-vs-microservices)
 - [Backend architecture](#backend-architecture)
@@ -160,10 +161,18 @@ is whatever `/api/v1/auth/me` returns for them.
 
 ### Audit trail
 
-Every create, update and delete, with old and new values, expanded under the row it belongs
+Every create, update and delete with old and new values, expanded under the row it belongs
 to. Append-only: there is no update endpoint and no delete endpoint.
 
 ![Audit trail with an entry expanded](assets/screenshots/audit-trail.png)
+
+### AI assistant chat
+
+The **AI Assistant** menu item and a chat in progress. Each answer is built from live store
+data through read-only tools and shows how long it took and which tools it came from. The
+thread is kept for the browser session, so follow-up questions build on earlier ones.
+
+![AI assistant chat with the admin sidebar, a question about revenue by category and a follow-up about the top products in each category](assets/screenshots/ai-assistant.png)
 
 ### API reference
 
@@ -518,7 +527,7 @@ which screen and what the values were before and after.
 | Profile | `Read` | A user opens **My Profile** | None |
 | Profile | `Update` | A user saves **My Profile** | Changed fields, old and new |
 | Users | `Insert`, `Update`, `Delete` | Created, edited, activated or deactivated, deleted | Changed columns, never the password hash |
-| Users | `PermissionChange` (Roles) | A user's roles change, including at creation | Role names before and after, with the user's name and email |
+| Users | `PermissionChange` (Roles) | A user's roles change, including at creation | Role names before and after with the user's name and email |
 | Roles | `PermissionChange` (Permissions) | A role's permissions are saved on the access page | Permission codes before and after |
 | Roles | `PermissionChange` (Menus) | A role's menus are saved on the access page | Visible menu titles before and after |
 | Roles | `Insert`, `Update`, `Delete` | Created, renamed, deactivated, deleted | Changed columns |
@@ -570,6 +579,98 @@ save that leaves the list as it was writes nothing.
   change.
 - **Only committed changes are recorded.** Entries are queued after a save succeeds; a failed
   save records nothing.
+
+### AI assistant
+
+![AI assistant chat with the admin sidebar](assets/screenshots/ai-assistant.png)
+
+**AI Assistant** in the admin sidebar opens a chat where an administrator asks questions in
+plain English, such as "which products are running low on stock", "show me order SH-1042" or
+"how much revenue did we make last month" and gets an answer built from live store data.
+
+#### How an answer is built
+
+The model never sees SQL, a table or a connection string. It is given a short list of tools,
+each one a read-only call to a module's `Contracts` interface and decides which to call:
+
+| Tool | Answers | Source |
+|---|---|---|
+| Store overview | Product, category and user counts, last 30 days of sales | Catalog, Identity, Ordering |
+| Products | Price, stock and category by name, SKU or category | Catalog |
+| Inventory stock | Active products at or below a stock threshold, emptiest first | Catalog |
+| Categories | Every category with its product counts | Catalog |
+| Order details | One order by number with its lines and customer | Ordering, Identity |
+| Recent orders | Newest orders across all customers, optionally by status | Ordering, Identity |
+| Sales | Orders, revenue and top products between two dates | Ordering |
+| Customer | A customer by email with their order totals and recent orders | Identity, Ordering |
+| Top customers | Registered customers ranked by spend or by number of orders with units, average order value, first and last order and average days between orders | Ordering, Identity |
+| Customer purchases | Every product one customer bought with units, amount and how many orders it was in | Ordering, Identity |
+| Customer segments | One-time, repeat and frequent (5+ orders) buyers, repeat rate, average orders and spend per customer | Ordering |
+| Guest orders | Guest checkouts against registered ones, guest share of revenue, the top guest buyers and what guests buy | Ordering |
+| Product sales | Products ranked by revenue or units, for all, guest or registered buyers with current stock and price | Ordering, Catalog |
+| Sales by category | Revenue, units and products sold per category | Ordering, Catalog |
+| Top products by category | The most-purchased products in each category (or one category), by units or revenue with current stock | Ordering, Catalog |
+| Top products by category (customers) | The same, counting only orders from registered customers | Ordering, Catalog |
+| Top products by category (guests) | The same, counting only guest checkouts (no account) | Ordering, Catalog |
+| Customers vs guests by category | Units and revenue from registered customers and from guests per category, each group's top product and which group buys more | Ordering, Catalog |
+| Order statuses | Order count and amount per status, cancelled and refunded included | Ordering |
+
+Every analytics tool takes an optional date range; the model turns "last month" or "this year"
+into dates itself and no range means all time. Revenue counts every order that was not
+cancelled or refunded.
+
+The server runs the tools the model asks for, hands the results back and loops until the
+model answers with a cap of five rounds and a 120-second limit per question. Each answer shows
+which tools it came from.
+
+#### Questions it can answer
+
+A single question often needs more than one tool and the model chains them on its own:
+
+| Question | Tools it uses |
+|---|---|
+| Which customer has the highest purchases and what did they buy? | Top customers, then Customer purchases for that customer's email |
+| Who are our most frequent buyers and how often do they order? | Top customers ranked by orders with a minimum order count |
+| How many guest orders do we have and how much did guests spend compared with members? | Guest orders |
+| What do guests buy most? | Guest orders or Product sales for guest buyers |
+| What are our best sellers by units this year and how much stock is left? | Product sales (stock comes from Catalog) |
+| Which category brings in the most revenue? | Sales by category |
+| Which products are purchased the most in each category? | Top products by category |
+| What sells best in Laptops this year? | Top products by category, narrowed to one category |
+| Which products do registered customers buy most in each category and which do guests buy? | Top products by category (customers), then Top products by category (guests) |
+| In which categories do guests buy more than registered customers? | Customers vs guests by category |
+| How many orders were cancelled last month and what were they worth? | Order statuses |
+| What share of our customers come back to buy again? | Customer segments |
+| Show me order SH-1042 and tell me about the customer who placed it | Order details, then Customer |
+| Which products are out of stock? | Inventory stock with a threshold of 0 |
+
+Follow-up questions work too ("and what about last month?", "how much does the first one
+cost?"), because each question is sent with the earlier turns of the chat.
+
+None of this needs new HTTP endpoints. The tools call the modules in-process through their
+`Contracts` interfaces, the same way the dashboards do, so the analytics queries are
+`Contracts` methods (`GetTopCustomersAsync`, `GetGuestOrderSummaryAsync`,
+`GetProductSalesAsync` and so on) that aggregate in SQL inside the module that owns the data.
+
+#### Guarantees
+
+- **It cannot see more than the admin screens show.** Each tool requires the same permission
+  as the screen holding that data and the tool list is filtered by the caller's permissions
+  before the model sees it.
+- **It cannot change anything.** Every tool is read-only, so text planted in a product name or
+  an address can at worst produce a wrong answer, never a write.
+- **Admins only by default.** The route requires `assistant.use`, which the seeder grants to
+  Admin. Giving it to another role is a change in **Access Management**, not a deploy.
+- **Every question is audited** as a `Read` in the audit trail with the question and the
+  tools used.
+- **The chat lasts for the browser session.** The thread is kept in the tab's session storage,
+  so it survives navigation and a refresh and is gone when the tab closes, the user signs out
+  or another user signs in. The server stores no conversation; each question carries the
+  earlier turns with it.
+
+The model is any OpenAI-compatible chat endpoint and defaults to Groq. The API key is a
+user-secret, never in `appsettings.json` (see [Getting started](#getting-started)). Without a
+key the page says so and the endpoint answers `503` with the code `assistant_not_configured`.
 
 ---
 
@@ -668,7 +769,7 @@ Each module is two assemblies:
 
 - `ShopHub.Modules.<Name>` - the implementation. Everything in it is `internal` except one
   registration type that implements `IModule`.
-- `ShopHub.Modules.<Name>.Contracts` - the public surface. One interface and its DTOs, with
+- `ShopHub.Modules.<Name>.Contracts` - the public surface. One interface and its DTOs with
   no reference back to the implementation assembly.
 
 Splitting a module into two projects is what makes the boundary checkable. "Does Ordering
@@ -913,7 +1014,7 @@ HTTP request
   never on the message. Outside Development, 5xx bodies are sanitized.
 - **Caching** uses `HybridCache` for DTOs (never entities, never per-user data) and output
   caching for anonymous storefront responses. Writes invalidate both by tag.
-- **UTC everywhere**, with column names ending in `Utc`. Money is `decimal(18,2)` with an
+- **UTC everywhere** with column names ending in `Utc`. Money is `decimal(18,2)` with an
   explicit `CurrencyCode`.
 - **Central Package Management** in `Backend/Directory.Packages.props`. The build runs with
   warnings as errors and code style enforced.
@@ -983,7 +1084,7 @@ All HTTP goes through `shared/api/httpClient.ts`. Features never call `fetch` di
 client:
 
 - attaches the bearer token, a correlation id and the current page for the audit trail
-- refreshes the access token shortly before it expires and again on a `401`, with a single
+- refreshes the access token shortly before it expires and again on a `401` with a single
   in-flight refresh shared by every concurrent request, so a burst of requests never rotates
   the refresh token twice
 - decodes ProblemDetails into a typed `ApiError` so the UI branches on `code`
@@ -999,7 +1100,7 @@ same permission on the server, which is what actually refuses a request.
 ### Quality gates
 
 - TypeScript strict mode across the app, node and test projects (`npm run typecheck`).
-- oxlint, with `console.log` treated as an error (`npm run lint`).
+- oxlint with `console.log` treated as an error (`npm run lint`).
 - Vitest and Testing Library for components, the HTTP client, the retry policy and the
   feature boundary.
 - axe-core runs inside the test suite (`src/test/a11y.test.tsx`), so accessibility is asserted
@@ -1141,7 +1242,7 @@ classes resolved from DI and mapping is done with EF Core projections.
 |---|---|---|
 | `react` / `react-dom` | 19.2 | UI |
 | `vite` | 8.2 | Dev server and build |
-| `typescript` | 6.0 | Types, with `erasableSyntaxOnly` |
+| `typescript` | 6.0 | Types with `erasableSyntaxOnly` |
 | `tailwindcss` | 4.3 | Styling, CSS-first with no `tailwind.config.js` |
 | `@tanstack/react-query` | 5.102 | Server state, caching and retries |
 | `react-router` | 8.3 | Routing, lazy-loaded pages and protected routes |
@@ -1154,7 +1255,7 @@ classes resolved from DI and mapping is done with EF Core projections.
 
 ### Cross-cutting behaviour
 
-- **Auth** - a short-lived JWT access token held in memory, with a 7-day refresh token in an
+- **Auth** - a short-lived JWT access token held in memory with a 7-day refresh token in an
   `HttpOnly` cookie scoped to the auth routes. Refresh tokens rotate on every use and replaying
   an already-rotated token revokes the whole token family.
 - **Rate limiting** - login, register and refresh share a strict per-IP policy against
@@ -1186,6 +1287,166 @@ dotnet user-secrets --project src/Api/ShopHub.Api set "Jwt:SigningKey"        "<
 dotnet user-secrets --project src/Api/ShopHub.Api set "Seed:AdminPassword"    "<your password>"
 dotnet user-secrets --project src/Api/ShopHub.Api set "Seed:CustomerPassword" "<your password>"
 ```
+
+The AI assistant is optional and needs a fourth value, an API key. Without it everything else
+works and the assistant page explains that it is not configured. See
+[Setting up the AI assistant](#setting-up-the-ai-assistant) below.
+
+#### Setting up the AI assistant
+
+The assistant uses [Groq](https://groq.com), which runs open models behind an
+OpenAI-compatible API and has a free tier that is enough for development.
+
+**1. Create a Groq account**
+
+1. Open [console.groq.com](https://console.groq.com).
+2. Sign up with Google, GitHub or an email address. With email, open the link Groq sends to
+   confirm it.
+3. You land in the Groq console. No payment details are needed for the free tier.
+
+**2. Generate an API key**
+
+1. In the console, open **API Keys** ([console.groq.com/keys](https://console.groq.com/keys)).
+2. Select **Create API Key**, give it a name such as `shophub-dev` and create it.
+3. Copy the key straight away. It starts with `gsk_` and is shown only once; if you lose it,
+   delete it and create another.
+
+**3. Add the key to this project**
+
+Store it as a user-secret, like the other three values. Never put it in `appsettings.json`:
+that file is committed and a key pushed to a public repository is found and revoked within
+minutes.
+
+```bash
+cd Backend
+dotnet user-secrets --project src/Api/ShopHub.Api set "Assistant:ApiKey" "gsk_your_key_here"
+```
+
+Outside Development, set the environment variable `Assistant__ApiKey` instead.
+
+**4. Check it works**
+
+1. Start the API and the frontend (see [Run the API](#3-run-the-api) and
+   [Run the frontend](#4-run-the-frontend)).
+2. Sign in as the admin and open **AI Assistant** in the sidebar.
+3. The header shows the model name and no "not configured" warning. Ask one of the suggested
+   questions.
+
+**Changing the model or provider**
+
+Everything except the key is in the `Assistant` section of `appsettings.json`:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `BaseUrl` | `https://api.groq.com/openai/v1/` | Any OpenAI-compatible endpoint |
+| `Model` | `openai/gpt-oss-120b` | Must support tool calling. The models your key can use are listed under **Models** in the Groq console |
+| `MaxToolRounds` | `5` | Rounds of tool calls before an answer is forced |
+| `MaxHistoryMessages` | `20` | Earlier chat turns sent with each question |
+| `MaxAnswerTokens` | `1536` | Upper bound on the length of an answer, reasoning included. An answer that reaches it ends with a note asking for fewer items |
+| `ReasoningEffort` | `low` | Sent as `reasoning_effort` to models that reason (gpt-oss, Qwen3). Low saves tokens and rate limit; leave empty for models that do not accept it |
+| `TimeoutSeconds` | `120` | Wall-clock limit for one question, rate-limit waits included |
+
+#### Groq free tier: limits and what they mean
+
+The free tier needs no payment details and is enough to develop and demo the assistant, but
+its limits shape how the assistant behaves.
+
+**The limits.** Read from Groq's rate-limit response headers on a free key on 04/12/2026. They
+were the same for every tool-capable model on that key (`openai/gpt-oss-120b`,
+`openai/gpt-oss-20b` and `qwen/qwen3.8-27b`), so switching models does not raise them. Groq can
+change them at any time; see [Checking your allowance](#checking-your-allowance) for the
+current values on your own key.
+
+| Limit | Free tier | Resets |
+|---|---|---|
+| Tokens per minute | 8,000 | Continuously, within about a minute |
+| Requests per day | 1,000 | Over the day |
+
+**How tokens are counted.** A token is roughly three quarters of a word. Every call to the
+model counts:
+
+- **What is sent:** the system prompt, the description of every tool (all 19 go with every
+  call so the model can choose), the earlier turns of the chat and the results of any tools
+  already called. The tool descriptions alone are a large, fixed part of every call.
+- **What comes back:** the answer, plus the model's hidden reasoning before it.
+- **Reserved up front:** Groq counts the maximum answer length (`MaxAnswerTokens`) against the
+  minute's allowance when the call starts, not just what is actually used. That is why
+  `MaxAnswerTokens` is 1,536 rather than higher.
+
+**What one question costs.** A question is one model call per round:
+
+| Question | Model calls |
+|---|---|
+| Needs no tool ("hello") | 1 |
+| Needs one tool ("which category earns most?") | 2: choose the tool, then answer |
+| Needs two tools ("top customer and what they bought") | 3 |
+
+Because every call carries the tool list, one or two questions can use most of a minute's
+8,000 tokens. Requests per day count calls, not questions, so 1,000 requests is roughly 300 to
+500 questions a day.
+
+**What happens at the limit.** Groq answers `429 Too Many Requests` with a `Retry-After` time.
+The server waits that long (up to 60 seconds), tries again up to three times and keeps the
+whole question within `TimeoutSeconds` (120). The page keeps showing the thinking indicator
+meanwhile. In practice:
+
+- A single question answers in 1 to 3 seconds.
+- A question asked straight after another can take 20 to 40 seconds while the allowance
+  refills.
+- Only if the limit is still hit after the retries does the page show "busy"; wait a minute
+  and ask again.
+
+**Getting the most from the free tier.**
+
+- Ask one question at a time and wait for the answer.
+- Narrow the question: one category, a date range or "top 3" rather than everything.
+- Start a **New chat** when changing subject. Earlier turns travel with every question, so a
+  long thread costs more on each call.
+- Keep `ReasoningEffort` at `low`. In testing it cut the hidden reasoning from about 200 tokens
+  to about 45 per answer.
+- Lower `MaxHistoryMessages` if long threads keep hitting the limit.
+
+#### Checking your allowance
+
+Groq reports the limits and what is left on every response. This sends a five-token request and
+prints them (it uses about 10 tokens of the minute's allowance):
+
+```bash
+curl -s -D - -o /dev/null https://api.groq.com/openai/v1/chat/completions \
+  -H "Authorization: Bearer gsk_your_key_here" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"openai/gpt-oss-120b","max_tokens":5,"messages":[{"role":"user","content":"hi"}]}' \
+  | grep -i ratelimit
+```
+
+| Header | Meaning |
+|---|---|
+| `x-ratelimit-limit-tokens` | Tokens per minute on this key |
+| `x-ratelimit-remaining-tokens` | Tokens left in the current minute |
+| `x-ratelimit-reset-tokens` | Time until the token allowance is full again |
+| `x-ratelimit-limit-requests` | Requests per day |
+| `x-ratelimit-remaining-requests` | Requests left today |
+
+The Groq console also shows limits and usage per model.
+
+#### Moving beyond the free tier
+
+For more than development and demos, upgrade the account to a paid plan from the billing
+settings in the Groq console. Paid plans raise the per-minute and per-day limits and are
+charged per token; prices are on Groq's pricing page. Nothing in this project changes: the
+same key keeps working with higher limits.
+
+**Data sent to Groq.** Tool results go to Groq with each question and they can include
+customer names, email addresses and order details. That is fine for the seeded development
+data. Before using the assistant with real customers, check that Groq's data terms are
+acceptable or swap `IAssistantChatModel` for a model you host yourself (see
+`Backend/src/Api/ShopHub.Api/Assistant/`).
+
+#### When a question fails
+
+The page says why: `assistant_not_configured` means the key is missing or
+was rejected, `assistant_busy` means Groq's rate limit was still hit after the retries (wait a minute) and
+`assistant_timeout` means the question took longer than `TimeoutSeconds`.
 
 ### 2. Database
 
@@ -1224,7 +1485,7 @@ dotnet run --project src/Api/ShopHub.Api
 
 ### 4. Run the frontend
 
-In a second terminal, with the API running:
+In a second terminal with the API running:
 
 ```bash
 cd Frontend
@@ -1334,6 +1595,7 @@ All routes are versioned under `/api/v1`.
 | `/orders` | Ordering | Customer order history, admin order management |
 | `/audit-trails` | Auditing | Read-only, keyset-paginated, filterable by action, module, entity, user, screen, text and date |
 | `/dashboard` | Host | Cross-module composition over Contracts |
+| `/assistant` | Host | Admin AI assistant: status and ask, answered through read-only tools over Contracts |
 
 ---
 
@@ -1346,7 +1608,7 @@ Adding a module such as `Shipping` follows the same shape as the existing four:
    module's implementation.
 2. Add `ShippingModule : IModule` as the only public type. Register the module's services in
    `RegisterModule` and its route group in `MapEndpoints`.
-3. Give it an `internal` `ShippingDbContext` mapped to a `shipping` schema, with its own
+3. Give it an `internal` `ShippingDbContext` mapped to a `shipping` schema with its own
    migrations history table `__EFMigrationsHistory_shipping`.
 4. Expose what other modules need through `IShippingModuleApi` in the Contracts project and
    consume other modules only through theirs or through integration events.

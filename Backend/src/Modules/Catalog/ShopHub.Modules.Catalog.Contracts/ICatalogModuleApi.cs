@@ -55,7 +55,65 @@ public interface ICatalogModuleApi
     /// </para>
     /// </summary>
     Task<IReadOnlyList<Guid>> GetActiveProductIdsAsync(int take, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Products matching a filter, with their category name and stock, capped at
+    /// <see cref="ProductQuery.Take"/>.
+    /// <para>
+    /// Read-only and bounded, for the admin assistant. With <see cref="ProductQuery.MaxStock"/>
+    /// set it answers "what is running low", ordered by stock ascending.
+    /// </para>
+    /// </summary>
+    Task<IReadOnlyList<ProductListingDto>> SearchProductsAsync(
+        ProductQuery query,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Categories with their product counts, capped at <paramref name="take"/>.</summary>
+    Task<IReadOnlyList<CategorySummaryDto>> GetCategorySummariesAsync(
+        int take,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The current category of each product, batched. Ordering only knows product ids, so
+    /// "sales by category" is Ordering's numbers grouped by these, composed by the caller.
+    /// </summary>
+    Task<IReadOnlyList<ProductCategoryDto>> GetProductCategoriesAsync(
+        IReadOnlyCollection<Guid> productIds,
+        CancellationToken cancellationToken = default);
 }
+
+public sealed record ProductCategoryDto(Guid ProductId, Guid CategoryId, string CategoryName);
+
+/// <summary>
+/// Filter for <see cref="ICatalogModuleApi.SearchProductsAsync"/>. Every field is optional
+/// except <see cref="Take"/>, which the implementation clamps.
+/// </summary>
+public sealed record ProductQuery(
+    string? Search,
+    string? CategoryName,
+    int? MaxStock,
+    bool IncludeInactive,
+    int Take);
+
+/// <summary>One product as a list row: identity, category, price and stock.</summary>
+public sealed record ProductListingDto(
+    Guid Id,
+    string Name,
+    string Sku,
+    string CategoryName,
+    decimal Price,
+    string CurrencyCode,
+    int StockQuantity,
+    bool IsActive);
+
+/// <summary>One category with how many products it holds.</summary>
+public sealed record CategorySummaryDto(
+    Guid Id,
+    string Name,
+    string? ParentName,
+    bool IsActive,
+    int ProductCount,
+    int ActiveProductCount);
 
 /// <summary>Product facts as of now. Snapshot these; do not hold a reference and re-read later.</summary>
 public sealed record ProductSnapshotDto(

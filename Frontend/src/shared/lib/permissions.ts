@@ -23,4 +23,5 @@ export const Permissions = {
   AuditRead: 'audit.read',
   DashboardAdmin: 'dashboard.admin',
   DashboardOwn: 'dashboard.own',
+  AssistantUse: 'assistant.use',
 } as const;

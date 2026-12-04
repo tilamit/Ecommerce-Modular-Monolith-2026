@@ -160,6 +160,7 @@ internal sealed class IdentitySeeder(
             ("Orders", "receipt", "/admin/orders", Shared.Infrastructure.Security.Permissions.OrdersReadAll, 60),
             ("Audit Trails", "scroll-text", "/admin/audit-trails", Shared.Infrastructure.Security.Permissions.AuditRead, 70),
             ("Access Management", "shield-check", "/admin/access", Shared.Infrastructure.Security.Permissions.AccessManage, 80),
+            ("AI Assistant", "sparkles", "/admin/assistant", Shared.Infrastructure.Security.Permissions.AssistantUse, 90),
             ("My Dashboard", "layout-dashboard", "/account/dashboard", Shared.Infrastructure.Security.Permissions.DashboardOwn, 110),
             ("Purchase History", "history", "/account/orders", Shared.Infrastructure.Security.Permissions.OrdersReadOwn, 120),
             ("My Profile", "user", "/account/profile", null, 130),

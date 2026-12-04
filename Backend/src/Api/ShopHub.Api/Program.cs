@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Scalar.AspNetCore;
 using Serilog;
+using ShopHub.Api.Assistant;
 using ShopHub.Api.Dashboards;
 using ShopHub.Api.Extensions;
 using ShopHub.Modules.Auditing;
@@ -44,6 +45,7 @@ try
     builder.Services.AddShopHubAuthentication(builder.Configuration);
     builder.Services.AddApiServices(builder.Configuration);
     builder.Services.AddScoped<DashboardService>();
+    builder.Services.AddAssistant(builder.Configuration);
     builder.Services.AddForwardedHeaders(builder.Configuration);
     builder.Services.AddShopHubHsts();
 
@@ -143,6 +145,9 @@ try
     // Cross-module read composition (spec §10). Lives in the host because it spans
     // modules - and can only reach them through their Contracts.
     app.MapDashboardEndpoints();
+
+    // The admin AI assistant (Assistant/): composed in the host for the same reason.
+    app.MapAssistantEndpoints();
 
     // Applies migrations and seeds, Development only. Runs before the first request so a
     // broken migration surfaces at startup rather than as a 500 on someone's first call.

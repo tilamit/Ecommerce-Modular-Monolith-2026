@@ -39,6 +39,9 @@ public static class Permissions
     public const string DashboardAdmin = "dashboard.admin";
     public const string DashboardOwn = "dashboard.own";
 
+    // --- Assistant -------------------------------------------------------
+    public const string AssistantUse = "assistant.use";
+
     /// <summary>
     /// Every permission, with the display name and grouping the admin UI needs
     /// (spec §8.1: <c>Permissions.Group</c> exists "for the admin UI").
@@ -68,6 +71,8 @@ public static class Permissions
 
         new(DashboardAdmin, "Admin dashboard", "Dashboards", "View the administrative dashboard."),
         new(DashboardOwn, "Customer dashboard", "Dashboards", "View your own dashboard."),
+
+        new(AssistantUse, "Use the AI assistant", "Assistant", "Ask questions about products, stock and orders in plain English."),
     ];
 
     /// <summary>

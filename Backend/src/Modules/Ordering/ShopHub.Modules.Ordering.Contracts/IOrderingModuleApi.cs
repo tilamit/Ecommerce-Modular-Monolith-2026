@@ -33,7 +33,65 @@ public interface IOrderingModuleApi
         Guid userId,
         int take,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// One order with its lines, by the customer-facing order number (<c>SH-…</c>), or null.
+    /// The shipping address is reduced to name, city and country on purpose: the assistant
+    /// that reads this has no use for a street address or a phone number.
+    /// </summary>
+    Task<OrderDetailDto?> GetOrderByNumberAsync(string orderNumber, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The most recent orders across every customer, newest first, optionally narrowed to one
+    /// status, capped at <paramref name="take"/>. An unknown status returns no rows rather
+    /// than ignoring the filter.
+    /// </summary>
+    Task<IReadOnlyList<OrderListItemDto>> GetRecentOrdersAsync(
+        string? status,
+        int take,
+        CancellationToken cancellationToken = default);
 }
+
+/// <summary>An order as a list row. <see cref="UserId"/> is null for a guest checkout.</summary>
+public sealed record OrderListItemDto(
+    Guid Id,
+    string OrderNumber,
+    Guid? UserId,
+    DateTime PlacedUtc,
+    string Status,
+    decimal GrandTotal,
+    string CurrencyCode,
+    int ItemCount);
+
+/// <summary>One order in full, with its snapshotted lines.</summary>
+public sealed record OrderDetailDto(
+    Guid Id,
+    string OrderNumber,
+    Guid? UserId,
+    DateTime PlacedUtc,
+    string Status,
+    string PaymentMethod,
+    string PaymentStatus,
+    decimal SubTotal,
+    decimal DiscountTotal,
+    decimal TaxTotal,
+    decimal ShippingTotal,
+    decimal GrandTotal,
+    string CurrencyCode,
+    string? AppliedOfferCode,
+    string ShipToName,
+    string ShipToCity,
+    string ShipToCountry,
+    IReadOnlyList<OrderLineDto> Lines);
+
+/// <summary>One line of an order, as snapshotted when it was placed.</summary>
+public sealed record OrderLineDto(
+    Guid ProductId,
+    string ProductName,
+    string Sku,
+    decimal UnitPrice,
+    int Quantity,
+    decimal LineTotal);
 
 public sealed record RecentOrderDto(
     Guid Id,

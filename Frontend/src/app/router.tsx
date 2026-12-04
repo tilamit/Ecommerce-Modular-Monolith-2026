@@ -42,6 +42,7 @@ const AdminOrdersPage = lazyPage(() => import('../features/admin/pages/AdminOrde
 const AdminOrderDetailPage = lazyPage(() => import('../features/admin/pages/AdminOrdersPage'), 'AdminOrderDetailPage');
 const AdminAuditPage = lazyPage(() => import('../features/admin/pages/AdminAuditPage'), 'AdminAuditPage');
 const AdminAccessPage = lazyPage(() => import('../features/admin/pages/AdminAccessPage'), 'AdminAccessPage');
+const AssistantPage = lazyPage(() => import('../features/assistant/pages/AssistantPage'), 'AssistantPage');
 
 const AccountDashboardPage = lazyPage(() => import('../features/account/pages/AccountPages'), 'AccountDashboardPage');
 const AccountOrdersPage = lazyPage(() => import('../features/account/pages/AccountPages'), 'AccountOrdersPage');
@@ -116,6 +117,7 @@ const router = createBrowserRouter([
           { path: 'admin/orders/:id', element: <Lazy><AdminOrderDetailPage /></Lazy> },
           { path: 'admin/audit-trails', element: <Lazy><AdminAuditPage /></Lazy> },
           { path: 'admin/access', element: <Lazy><AdminAccessPage /></Lazy> },
+          { path: 'admin/assistant', element: <Lazy><AssistantPage /></Lazy> },
         ],
       },
     ],

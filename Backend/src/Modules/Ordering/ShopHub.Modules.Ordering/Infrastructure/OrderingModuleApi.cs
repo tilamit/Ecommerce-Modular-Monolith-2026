@@ -96,6 +96,85 @@ internal sealed class OrderingModuleApi(OrderingDbContext db, IClock clock) : IO
                 o.Items.Count))
             .ToListAsync(cancellationToken);
 
+    public async Task<OrderDetailDto?> GetOrderByNumberAsync(
+        string orderNumber,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(orderNumber))
+        {
+            return null;
+        }
+
+        var number = orderNumber.Trim().ToUpperInvariant();
+
+        return await db.Orders
+            .Where(o => o.OrderNumber == number)
+            .Select(o => new OrderDetailDto(
+                o.Id,
+                o.OrderNumber,
+                o.UserId,
+                o.PlacedUtc,
+                o.Status.ToString(),
+                o.PaymentMethod.ToString(),
+                o.PaymentStatus.ToString(),
+                o.SubTotal,
+                o.DiscountTotal,
+                o.TaxTotal,
+                o.ShippingTotal,
+                o.GrandTotal,
+                o.CurrencyCode,
+                o.AppliedOfferCode,
+                o.ShippingAddress.FullName,
+                o.ShippingAddress.City,
+                o.ShippingAddress.Country,
+                o.Items
+                    .OrderBy(i => i.ProductNameSnapshot)
+                    .ThenBy(i => i.Id)
+                    .Select(i => new OrderLineDto(
+                        i.ProductId,
+                        i.ProductNameSnapshot,
+                        i.SkuSnapshot,
+                        i.UnitPrice,
+                        i.Quantity,
+                        i.LineTotal))
+                    .ToList()))
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<OrderListItemDto>> GetRecentOrdersAsync(
+        string? status,
+        int take,
+        CancellationToken cancellationToken = default)
+    {
+        var orders = db.Orders.AsQueryable();
+
+        if (!string.IsNullOrWhiteSpace(status))
+        {
+            if (!Enum.TryParse<OrderStatus>(status.Trim(), ignoreCase: true, out var parsed)
+                || !Enum.IsDefined(parsed))
+            {
+                return [];
+            }
+
+            orders = orders.Where(o => o.Status == parsed);
+        }
+
+        return await orders
+            .OrderByDescending(o => o.PlacedUtc)
+            .ThenBy(o => o.Id)
+            .Take(Math.Clamp(take, 1, 50))
+            .Select(o => new OrderListItemDto(
+                o.Id,
+                o.OrderNumber,
+                o.UserId,
+                o.PlacedUtc,
+                o.Status.ToString(),
+                o.GrandTotal,
+                o.CurrencyCode,
+                o.Items.Count))
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task<SalesAggregatesDto> GetSalesAggregatesAsync(
         DateOnly fromInclusive,
         DateOnly toInclusive,

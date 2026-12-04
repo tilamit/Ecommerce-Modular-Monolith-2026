@@ -36,6 +36,7 @@ A solution with folders named "Modules" that freely reference each other is a la
   - [Offers](#offers)
   - [Deleting records](#deleting-records)
   - [Audit trail](#audit-trail)
+  - [AI assistant](#ai-assistant)
 - [Why a modular monolith](#why-a-modular-monolith)
 - [Modular monolith vs microservices](#modular-monolith-vs-microservices)
 - [Backend architecture](#backend-architecture)
@@ -570,6 +571,52 @@ save that leaves the list as it was writes nothing.
   change.
 - **Only committed changes are recorded.** Entries are queued after a save succeeds; a failed
   save records nothing.
+
+### AI assistant
+
+**AI Assistant** in the admin sidebar opens a chat where an administrator asks questions in
+plain English, such as "which products are running low on stock", "show me order SH-1042" or
+"how much revenue did we make last month", and gets an answer built from live store data.
+
+#### How an answer is built
+
+The model never sees SQL, a table or a connection string. It is given a short list of tools,
+each one a read-only call to a module's `Contracts` interface, and decides which to call:
+
+| Tool | Answers | Source |
+|---|---|---|
+| Store overview | Product, category and user counts, last 30 days of sales | Catalog, Identity, Ordering |
+| Products | Price, stock and category by name, SKU or category | Catalog |
+| Inventory stock | Active products at or below a stock threshold, emptiest first | Catalog |
+| Categories | Every category with its product counts | Catalog |
+| Order details | One order by number, with its lines and customer | Ordering, Identity |
+| Recent orders | Newest orders across all customers, optionally by status | Ordering, Identity |
+| Sales | Orders, revenue and top products between two dates | Ordering |
+| Customer | A customer by email with their order totals and recent orders | Identity, Ordering |
+
+The server runs the tools the model asks for, hands the results back and loops until the
+model answers, with a cap on rounds and a 60-second limit per question. Each answer shows which
+tools it came from.
+
+#### Guarantees
+
+- **It cannot see more than the admin screens show.** Each tool requires the same permission
+  as the screen holding that data, and the tool list is filtered by the caller's permissions
+  before the model sees it.
+- **It cannot change anything.** Every tool is read-only, so text planted in a product name or
+  an address can at worst produce a wrong answer, never a write.
+- **Admins only by default.** The route requires `assistant.use`, which the seeder grants to
+  Admin. Giving it to another role is a change in **Access Management**, not a deploy.
+- **Every question is audited** as a `Read` in the audit trail, with the question and the
+  tools used.
+- **The chat lasts for the browser session.** The thread is kept in the tab's session storage,
+  so it survives navigation and a refresh, and is gone when the tab closes, the user signs out
+  or another user signs in. The server stores no conversation; each question carries the
+  earlier turns with it.
+
+The model is any OpenAI-compatible chat endpoint and defaults to Groq. The API key is a
+user-secret, never in `appsettings.json` (see [Getting started](#getting-started)). Without a
+key the page says so and the endpoint answers `503` with the code `assistant_not_configured`.
 
 ---
 
@@ -1187,6 +1234,13 @@ dotnet user-secrets --project src/Api/ShopHub.Api set "Seed:AdminPassword"    "<
 dotnet user-secrets --project src/Api/ShopHub.Api set "Seed:CustomerPassword" "<your password>"
 ```
 
+The AI assistant is optional. To enable it, add a Groq API key (or the key of any
+OpenAI-compatible endpoint set in `Assistant:BaseUrl`):
+
+```bash
+dotnet user-secrets --project src/Api/ShopHub.Api set "Assistant:ApiKey" "<your key>"
+```
+
 ### 2. Database
 
 The Development connection string is in `Backend/src/Api/ShopHub.Api/appsettings.Development.json`
@@ -1334,6 +1388,7 @@ All routes are versioned under `/api/v1`.
 | `/orders` | Ordering | Customer order history, admin order management |
 | `/audit-trails` | Auditing | Read-only, keyset-paginated, filterable by action, module, entity, user, screen, text and date |
 | `/dashboard` | Host | Cross-module composition over Contracts |
+| `/assistant` | Host | Admin AI assistant: status and ask, answered through read-only tools over Contracts |
 
 ---
 

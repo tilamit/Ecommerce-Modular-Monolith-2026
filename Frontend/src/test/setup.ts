@@ -52,10 +52,22 @@ if (typeof globalThis.localStorage === 'undefined') {
   }
 }
 
+// Same gap for sessionStorage, which holds the assistant's chat for the browser session.
+if (typeof globalThis.sessionStorage === 'undefined') {
+  const storage = new MemoryStorage();
+
+  Object.defineProperty(globalThis, 'sessionStorage', { value: storage, configurable: true });
+
+  if (typeof window !== 'undefined') {
+    Object.defineProperty(window, 'sessionStorage', { value: storage, configurable: true });
+  }
+}
+
 beforeEach(() => {
   // Each test starts from an empty store. A leaked entry would make tests order-dependent,
   // which is how a suite starts lying about what it covers.
   localStorage.clear();
+  sessionStorage.clear();
 });
 
 afterEach(() => {

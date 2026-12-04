@@ -1,8 +1,12 @@
 using System.Globalization;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using ShopHub.Api.Assistant;
 using Microsoft.Extensions.Hosting;
 
 namespace ShopHub.IntegrationTests;
@@ -63,8 +67,16 @@ public class ShopHubApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
                 ["RateLimiting:Auth:PermitLimit"] = AuthRequestsPerMinute.ToString(CultureInfo.InvariantCulture),
                 ["RateLimiting:Authenticated:TokenLimit"] = "10000",
                 ["RateLimiting:Write:PermitLimit"] = "10000",
+
+                // Development loads user-secrets, which may hold a real model API key. The
+                // model is replaced below; this only makes /status report "configured".
+                ["Assistant:ApiKey"] = "integration-test-key-not-a-real-key",
             });
         });
+
+        // Never call a real model from the suite: hermetic, free and deterministic.
+        builder.ConfigureTestServices(services =>
+            services.Replace(ServiceDescriptor.Transient<IAssistantChatModel, ScriptedChatModel>()));
     }
 
     /// <summary>

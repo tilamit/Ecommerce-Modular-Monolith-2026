@@ -157,6 +157,74 @@ internal sealed class CatalogModuleApi(CatalogDbContext db, ICatalogCacheInvalid
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyList<ProductListingDto>> SearchProductsAsync(
+        ProductQuery query,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+
+        var limit = Math.Clamp(query.Take, 1, 50);
+        var products = db.Products.AsQueryable();
+
+        if (!query.IncludeInactive)
+        {
+            products = products.Where(p => p.IsActive);
+        }
+
+        if (!string.IsNullOrWhiteSpace(query.Search))
+        {
+            var term = query.Search.Trim();
+            products = products.Where(p => p.Name.Contains(term) || p.Sku.Contains(term));
+        }
+
+        if (!string.IsNullOrWhiteSpace(query.CategoryName))
+        {
+            var category = query.CategoryName.Trim();
+            products = products.Where(p => db.Categories.Any(c => c.Id == p.CategoryId && c.Name.Contains(category)));
+        }
+
+        if (query.MaxStock is { } maxStock)
+        {
+            products = products.Where(p => p.StockQuantity <= maxStock);
+        }
+
+        // Low-stock questions want the emptiest shelves first; everything else reads by name.
+        // Id breaks ties either way so a capped list is stable.
+        var ordered = query.MaxStock is null
+            ? products.OrderBy(p => p.Name).ThenBy(p => p.Id)
+            : products.OrderBy(p => p.StockQuantity).ThenBy(p => p.Name).ThenBy(p => p.Id);
+
+        return await ordered
+            .Take(limit)
+            .Select(p => new ProductListingDto(
+                p.Id,
+                p.Name,
+                p.Sku,
+                db.Categories.Where(c => c.Id == p.CategoryId).Select(c => c.Name).FirstOrDefault() ?? string.Empty,
+                p.Price,
+                p.CurrencyCode,
+                p.StockQuantity,
+                p.IsActive))
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<CategorySummaryDto>> GetCategorySummariesAsync(
+        int take,
+        CancellationToken cancellationToken = default) =>
+        await db.Categories
+            .OrderBy(c => c.DisplayOrder)
+            .ThenBy(c => c.Name)
+            .ThenBy(c => c.Id)
+            .Take(Math.Clamp(take, 1, 100))
+            .Select(c => new CategorySummaryDto(
+                c.Id,
+                c.Name,
+                db.Categories.Where(parent => parent.Id == c.ParentId).Select(parent => parent.Name).FirstOrDefault(),
+                c.IsActive,
+                db.Products.Count(p => p.CategoryId == c.Id),
+                db.Products.Count(p => p.CategoryId == c.Id && p.IsActive)))
+            .ToListAsync(cancellationToken);
+
     public async Task<CatalogCountsDto> GetActiveCountsAsync(CancellationToken cancellationToken = default)
     {
         // Aggregated in SQL rather than by materialising rows and counting them (spec §10.1).
